@@ -1,1 +1,163 @@
-<!DOCTYPE html><html><body><p>Placeholder — will be replaced in Task 5</p></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>HERA Rover Monitor</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: monospace; background: #0d1117; color: #c9d1d9; padding: 16px; }
+    h1 { color: #58a6ff; margin-bottom: 12px; font-size: 1.2rem; }
+
+    /* Devices bar */
+    #devices { display: flex; gap: 12px; margin-bottom: 16px; }
+    .device { display: flex; align-items: center; gap: 6px; padding: 6px 12px;
+              border-radius: 6px; background: #161b22; border: 1px solid #30363d; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #f85149; }
+    .dot.online { background: #3fb950; }
+
+    /* Command sender */
+    #sender { background: #161b22; border: 1px solid #30363d; border-radius: 6px;
+              padding: 12px; margin-bottom: 16px; }
+    #sender h2 { font-size: 0.9rem; color: #8b949e; margin-bottom: 8px; }
+    #sender select, #sender input, #sender textarea {
+      background: #0d1117; border: 1px solid #30363d; color: #c9d1d9;
+      border-radius: 4px; padding: 4px 8px; font-family: monospace; font-size: 0.85rem;
+      margin-right: 6px; }
+    #sender textarea { width: 100%; margin-top: 6px; resize: vertical; }
+    #send-btn { background: #238636; color: #fff; border: none; border-radius: 4px;
+                padding: 6px 14px; cursor: pointer; font-family: monospace; margin-top: 6px; }
+    #send-btn:hover { background: #2ea043; }
+    #send-error { color: #f85149; font-size: 0.8rem; margin-top: 4px; display: none; }
+
+    /* Message feed */
+    #feed-wrap { background: #161b22; border: 1px solid #30363d; border-radius: 6px;
+                 padding: 12px; }
+    #feed-wrap h2 { font-size: 0.9rem; color: #8b949e; margin-bottom: 8px; }
+    #feed { max-height: 420px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th { color: #8b949e; text-align: left; padding: 4px 8px; border-bottom: 1px solid #21262d; }
+    td { padding: 4px 8px; border-bottom: 1px solid #21262d; vertical-align: top; }
+    tr:hover td { background: #21262d; }
+    .type-command   { color: #79c0ff; }
+    .type-ack       { color: #3fb950; }
+    .type-error     { color: #f85149; }
+    .type-register  { color: #d2a8ff; }
+    .type-telemetry { color: #e3b341; }
+    .type-data      { color: #56d364; }
+  </style>
+</head>
+<body>
+  <h1>HERA Rover Monitor</h1>
+
+  <div id="devices">
+    <div class="device" id="dev-jetson_rover">
+      <div class="dot" id="dot-jetson_rover"></div>
+      <span>jetson_rover</span>
+    </div>
+    <div class="device" id="dev-jetson_mapper">
+      <div class="dot" id="dot-jetson_mapper"></div>
+      <span>jetson_mapper</span>
+    </div>
+  </div>
+
+  <div id="sender">
+    <h2>Send Command</h2>
+    <select id="target">
+      <option value="jetson_rover">jetson_rover</option>
+      <option value="jetson_mapper">jetson_mapper</option>
+      <option value="broadcast">broadcast</option>
+    </select>
+    <select id="msg-type">
+      <option value="command">command</option>
+      <option value="data">data</option>
+    </select>
+    <textarea id="payload" rows="3" placeholder='{"action": "stop"}'></textarea>
+    <br>
+    <button id="send-btn" onclick="sendCommand()">Send</button>
+    <div id="send-error"></div>
+  </div>
+
+  <div id="feed-wrap">
+    <h2>Message Feed</h2>
+    <div id="feed">
+      <table>
+        <thead><tr><th>Time</th><th>From → To</th><th>Type</th><th>Payload</th></tr></thead>
+        <tbody id="feed-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const MAX_ROWS = 100;
+
+    // ── SSE feed ──────────────────────────────────────────────────────────────
+    const es = new EventSource("/stream");
+    es.onmessage = (e) => {
+      const msg = JSON.parse(e.data);
+      appendRow(msg);
+      updateDeviceStatus(msg);
+    };
+
+    function appendRow(msg) {
+      const tbody = document.getElementById("feed-body");
+      const tr = document.createElement("tr");
+      const time = msg.timestamp.split("T")[1].split(".")[0];
+      const payloadStr = JSON.stringify(msg.payload).slice(0, 80);
+      tr.innerHTML = `
+        <td>${time}</td>
+        <td>${msg.from} → ${msg.to}</td>
+        <td class="type-${msg.type}">${msg.type}</td>
+        <td>${payloadStr}</td>`;
+      tbody.insertBefore(tr, tbody.firstChild);
+      while (tbody.rows.length > MAX_ROWS) tbody.deleteRow(tbody.rows.length - 1);
+    }
+
+    function updateDeviceStatus(msg) {
+      if (msg.type === "register") {
+        setOnline(msg.from, true);
+      } else if (msg.type === "telemetry" && msg.payload.event === "device_offline") {
+        setOnline(msg.payload.device_id, false);
+      }
+    }
+
+    function setOnline(deviceId, online) {
+      const dot = document.getElementById("dot-" + deviceId);
+      if (dot) dot.classList.toggle("online", online);
+    }
+
+    // Poll /devices every 5s to sync status on page load
+    function pollDevices() {
+      fetch("/devices").then(r => r.json()).then(ids => {
+        ["jetson_rover", "jetson_mapper"].forEach(id => setOnline(id, ids.includes(id)));
+      });
+    }
+    pollDevices();
+    setInterval(pollDevices, 5000);
+
+    // ── Send command ──────────────────────────────────────────────────────────
+    function sendCommand() {
+      const errEl = document.getElementById("send-error");
+      errEl.style.display = "none";
+      let payload;
+      try {
+        payload = JSON.parse(document.getElementById("payload").value || "{}");
+      } catch {
+        errEl.textContent = "Invalid JSON in payload";
+        errEl.style.display = "block";
+        return;
+      }
+      fetch("/send", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          to:      document.getElementById("target").value,
+          type:    document.getElementById("msg-type").value,
+          payload: payload,
+        }),
+      }).then(r => r.json()).then(d => {
+        if (d.status !== "sent") { errEl.textContent = "Send failed"; errEl.style.display = "block"; }
+      });
+    }
+  </script>
+</body>
+</html>
