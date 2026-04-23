@@ -27,7 +27,7 @@ class Message:
     payload:   dict
     id:        str = field(default_factory=lambda: str(uuid.uuid4()))
     timestamp: str = field(
-        default_factory=lambda: datetime.datetime.utcnow().isoformat() + "Z"
+        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
     )
 
     def to_json(self) -> str:
