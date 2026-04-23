@@ -26,15 +26,17 @@ UI_PORT     = CONFIG["ui_port"]
 
 # ── Shared state ──────────────────────────────────────────────────────────────
 router    = Router()
-sse_queue: queue.Queue = queue.Queue(maxsize=500)
+sse_queue: queue.Queue = queue.Queue()
 _loop: asyncio.AbstractEventLoop = None   # set at startup
 
 # ── Broker logic ──────────────────────────────────────────────────────────────
 def _log(msg: Message) -> None:
-    try:
-        sse_queue.put_nowait(msg.to_json())
-    except queue.Full:
-        pass  # drop oldest by ignoring; monitor feed may lag but never blocks
+    while sse_queue.qsize() >= 500:
+        try:
+            sse_queue.get_nowait()  # drop oldest to make room
+        except queue.Empty:
+            break
+    sse_queue.put_nowait(msg.to_json())
 
 
 async def _handle_client(websocket) -> None:
@@ -100,6 +102,8 @@ def devices():
 
 @app.route("/send", methods=["POST"])
 def send():
+    if _loop is None:
+        return jsonify({"status": "error", "reason": "broker not ready"}), 503
     body = request.get_json(force=True)
     msg = Message(
         from_id="laptop",
