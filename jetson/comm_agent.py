@@ -7,7 +7,6 @@ import asyncio
 import os
 import sys
 import time
-import threading
 import yaml
 import websockets
 
@@ -63,19 +62,21 @@ def _dispatch(payload: dict) -> dict:
 _last_command_time = time.monotonic()
 _WATCHDOG_TIMEOUT  = 0.5  # seconds
 
-def _watchdog_loop():
+async def _watchdog():
+    """Stops rover motors if no command received for 0.5s. Runs as asyncio task."""
     while True:
-        if DEVICE_ID == "jetson_rover" and rover is not None:
-            if time.monotonic() - _last_command_time > _WATCHDOG_TIMEOUT:
-                try:
-                    rover.stop()
-                except Exception:
-                    pass
-        time.sleep(0.1)
+        await asyncio.sleep(0.1)
+        if rover is not None and time.monotonic() - _last_command_time > _WATCHDOG_TIMEOUT:
+            try:
+                rover.stop()
+            except Exception:
+                pass
 
 # ── Main WebSocket loop ─────────────────────────────────────────────────────
 async def _run():
     global _last_command_time
+    if DEVICE_ID == "jetson_rover":
+        asyncio.create_task(_watchdog())
     backoff = 1
     while True:
         try:
@@ -103,7 +104,4 @@ async def _run():
 
 if __name__ == "__main__":
     _init_hardware()
-    if DEVICE_ID == "jetson_rover":
-        wt = threading.Thread(target=_watchdog_loop, daemon=True)
-        wt.start()
     asyncio.run(_run())
