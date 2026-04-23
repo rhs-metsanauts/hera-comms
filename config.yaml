@@ -1,0 +1,14 @@
+# Laptop settings
+laptop_ip: 192.168.137.1      # IP address Jetsons connect to
+broker_port: 8765             # WebSocket broker port (laptop)
+ui_port: 5000                 # Flask web UI port (laptop)
+
+# Jetson settings — override device_id on each Jetson's copy
+device_id: jetson_rover       # jetson_rover OR jetson_mapper
+rover_system_path: /home/jetson/RoverSystemV2  # path to RoverSystemV2 clone on Jetson
+
+devices:
+  jetson_rover:
+    ip: 192.168.137.104
+  jetson_mapper:
+    ip: 192.168.1.100
